@@ -23,8 +23,8 @@
  *   exactly at the bottom of the panel.
  *   The presses themselves come from SteamClient's raw controller events, so the first press after
  *   drawing by touch counts too (Steam's focus events would spend it on leaving touch mode).
- * - The title line shows "Page N of 8 · <last edit | empty> · <game>" instead of the dropdown; only
- *   the game name scrolls when it is too long, so the page number always stays in view.
+ * - The title line shows "Page N of 8 · <last edit | empty> · <game>" instead of the dropdown; the
+ *   page number stays put and the rest scrolls when it is too long.
  * - Touch-and-hold no longer opens the browser's right-click menu (Back, Forward, Print…).
  * - Strokes are saved right after each stroke, with the page they were drawn on, so flipping pages
  *   quickly can't save one page's drawing onto another.
@@ -116,12 +116,20 @@ const HELP_LABEL = "Help";
 // Steam's footer bar when it is drawn in the Notebook's own window — in a game, where Quick Access
 // is its own window and the footer lies over the bottom of the panel. Found by our own "Help" hint
 // (Steam's class names are generated): its absolutely positioned container is the footer bar.
+// Outside a game that window holds the footer too, but hidden (display: none, offsetTop 0): taken
+// for real, it ended the paper at 0 and the canvas fell back to 19.5rem, leaving the bottom of the
+// paper undrawable (seen on the device). In a game the window holds both, hidden one first, so every
+// "Help" hint is checked and the first footer that is actually laid out counts.
 const footerBar = (doc: Document, paper: HTMLElement): HTMLElement | null => {
-  const hint = [...doc.querySelectorAll("div, span")].find(
+  const hints = [...doc.querySelectorAll("div, span")].filter(
     (e) => !paper.contains(e) && e.children.length === 0 && e.textContent?.trim() === HELP_LABEL
   );
-  for (let e = hint?.parentElement; e && e !== doc.body; e = e.parentElement)
-    if (doc.defaultView?.getComputedStyle(e).position === "absolute") return e;
+  for (const hint of hints)
+    for (let e = hint.parentElement; e && e !== doc.body; e = e.parentElement)
+      if (doc.defaultView?.getComputedStyle(e).position === "absolute") {
+        if (e.offsetHeight > 0) return e;
+        break; // this hint's footer is hidden: try the next hint
+      }
   return null;
 };
 
@@ -239,7 +247,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       let bottom = box ? docTop(box) + box.clientHeight : view.innerHeight;
       // in a game Steam's footer covers the bottom of this window: end the paper above it
       const footer = footerBar(view.document, paper);
-      if (footer) bottom = Math.min(bottom, docTop(footer));
+      if (footer && docTop(footer) > docTop(area)) bottom = Math.min(bottom, docTop(footer));
       const canvas = Math.floor(bottom - docTop(area));
       if (canvas < 100) return setCanvasHeight("19.5rem"); // implausible layout: keep the original size
       setPaperHeight(`${Math.floor(bottom - docTop(paper))}px`);
@@ -599,16 +607,17 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
           onGamepadDirection={handleGamepadDirection}
           onGamepadBlur={stopHold}
         >
-          {/* The page stays put; only the game name scrolls (Marquee) when it is too long — a
-              Marquee around the whole line scrolled the page number away with it. */}
+          {/* The page number stays put; the rest ("<age> · <game>") scrolls (Marquee) when it is too
+              long. A Marquee around the whole line scrolled the page number away with it; one around
+              just the game name faded it in the middle of the line, which looked cramped. */}
           <div style={{ display: "flex", alignItems: "baseline", whiteSpace: "nowrap" }}>
-            <span style={{ flexShrink: 0 }}>
-              {`Page ${selectedPage + 1} of ${config.MaxPages} · `}
-              <PageAge timestamp={pageTimes[selectedPage]} />
-              {" · "}
-            </span>
+            <span style={{ flexShrink: 0 }}>{`Page ${selectedPage + 1} of ${config.MaxPages} · `}</span>
             <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-              <Marquee>{runningApp?.display_name || "Steam"}</Marquee>
+              <Marquee>
+                <PageAge timestamp={pageTimes[selectedPage]} />
+                {/* non-breaking spaces: a plain leading space is dropped inside the Marquee */}
+                {` · ${runningApp?.display_name || "Steam"}`}
+              </Marquee>
             </div>
           </div>
         </Focusable>
