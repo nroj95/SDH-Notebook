@@ -2,18 +2,23 @@
  * index.tsx — Notebook: a dotted sketch pad in Quick Access, with separate pages per running game.
  *
  * Fork notes (nroj95/SDH-Notebook):
- * - The canvas fills the panel down to the bottom of the Quick Access window (see paperRef below).
+ * - The canvas fills the panel down to the bottom of the Quick Access window, or in a game down to
+ *   the footer, which there is drawn inside that window over the panel (see paperRef below).
  * - No buttons on top of the paper any more: the page dropdown, pencil/eraser button and trash
  *   button are replaced by controller buttons, so the whole paper below the title line is drawable.
  *   The title line is a Steam Focusable whose actionDescriptionMap makes Steam's own footer show
- *   the hints with real glyphs (the title, not the tall canvas, holds focus so Steam never scrolls
- *   the panel):
+ *   hints with real glyphs (the title, not the tall canvas, holds focus so Steam never scrolls the
+ *   panel). Only three: L1 (no text, the glyph tinted by the tool), "Clear" and "Help" — in a game
+ *   the footer lives in Quick Access's own window, only ~330 px wide on the Legion Go S, and every
+ *   hint costs ~49 px before its text, so all six wrapped to two rows over the paper and pushed
+ *   "Back" off. Y (or tapping "Help") shows all controls in a dialog:
  *     D-pad up / down   previous / next page (focus stays on the Notebook)
  *     D-pad left/right  undo / redo a stroke (saved like a stroke; a page switch clears the history)
- *     L1                pencil <-> eraser (hint shows the tool in use: green Pencil, red Eraser)
+ *     L1                pencil <-> eraser (the L1 glyph shows the tool in use: green / red)
  *     L2 (hold 1 s)     clear page; a ring fills in the middle of the canvas, letting go cancels
  *     tap L2 hint twice touch: the first tap shows a full ring and "Tap again" for 3 s,
  *                       the second clears (a hint tap is a down+up in the same instant)
+ *     Y                 help: all controls in a dialog
  * - The title line takes controller focus when the Notebook opens. Paper and canvas both end
  *   exactly at the bottom of the panel.
  *   The presses themselves come from SteamClient's raw controller events, so the first press after
@@ -37,6 +42,8 @@ import {
   Focusable,
   GamepadButton,
   GamepadEvent,
+  ConfirmModal,
+  showModal,
 } from "decky-frontend-lib";
 import { VFC, ReactNode, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { FaBookOpen, FaTrash } from "react-icons/fa";
@@ -98,10 +105,58 @@ const tintMatrix = (hex: string) => {
 };
 const TINT_ID = "sdh-notebook-tool-tint";
 
-// L1 footer hint: the tool in use, in its colour (green Pencil, red Eraser). Steam draws the button
-// glyph itself, as an <img> beside this label, so the label also tints that sibling glyph with the
-// colour matrix above (defined inside the label, so it lives in the footer's document) and removes
-// the tint again when the hint goes away.
+// L1 footer hint: the tool in use, as the colour of the L1 glyph (green pencil, red eraser) — no
+// text, to keep the footer narrow. Steam draws the glyph itself, as an <img> beside this label, so
+// the label tints that sibling glyph with the colour matrix above (defined inside the label, so it
+// lives in the footer's document) and removes the tint again when the hint goes away.
+// the Y hint's text; also how the Notebook finds Steam's footer in its window (see footerBar)
+const HELP_LABEL = "Help";
+
+// Steam's footer bar when it is drawn in the Notebook's own window — in a game, where Quick Access
+// is its own window and the footer lies over the bottom of the panel. Found by our own "Help" hint
+// (Steam's class names are generated): its absolutely positioned container is the footer bar.
+const footerBar = (doc: Document, paper: HTMLElement): HTMLElement | null => {
+  const hint = [...doc.querySelectorAll("div, span")].find(
+    (e) => !paper.contains(e) && e.children.length === 0 && e.textContent?.trim() === HELP_LABEL
+  );
+  for (let e = hint?.parentElement; e && e !== doc.body; e = e.parentElement)
+    if (doc.defaultView?.getComputedStyle(e).position === "absolute") return e;
+  return null;
+};
+
+const CONTROLS: [string, string][] = [
+  ["D-pad ◀ ▶", "Undo / redo"],
+  ["D-pad ▲ ▼", "Previous / next page"],
+  ["L1", "Pencil ↔ eraser (green / red)"],
+  ["L2, hold 1 s", "Clear the page"],
+  ["Touch", "Draw"],
+];
+
+// All controls in a dialog (Y, or tapping the "Help" hint), in Steam's main window (showModal's
+// default), centred on the screen — also in a game, where Steam brings the dialog over it. Seen on
+// the device: in Quick Access's own window the dialog sat off-centre, cut off at the screen edge
+// (that window reaches past it); passing an element instead of a window showed nothing at all.
+const showHelp = () =>
+  showModal(
+    <ConfirmModal
+      strTitle="Notebook controls"
+      strDescription={
+        <table style={{ borderSpacing: "0 6px", width: "100%" }}>
+          <tbody>
+            {CONTROLS.map(([keys, action]) => (
+              <tr key={keys}>
+                <td style={{ whiteSpace: "nowrap", paddingRight: "16px", opacity: 0.8 }}>{keys}</td>
+                <td>{action}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      }
+      strOKButtonText="Close"
+      bAlertDialog
+    />
+  );
+
 const ToolHint: VFC<{ eraser: boolean }> = ({ eraser }) => {
   const ref = useRef<HTMLSpanElement>(null);
   const color = eraser ? config.EraserColor : config.PencilColor;
@@ -120,7 +175,6 @@ const ToolHint: VFC<{ eraser: boolean }> = ({ eraser }) => {
           <feColorMatrix type="matrix" values={tintMatrix(color)} />
         </filter>
       </svg>
-      {eraser ? "Eraser" : "Pencil"}
     </span>
   );
 };
@@ -181,7 +235,10 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     const fit = () => {
       let box = paper.parentElement;
       while (box && !/auto|scroll/.test(view.getComputedStyle(box).overflowY)) box = box.parentElement;
-      const bottom = box ? docTop(box) + box.clientHeight : view.innerHeight;
+      let bottom = box ? docTop(box) + box.clientHeight : view.innerHeight;
+      // in a game Steam's footer covers the bottom of this window: end the paper above it
+      const footer = footerBar(view.document, paper);
+      if (footer) bottom = Math.min(bottom, docTop(footer));
       const canvas = Math.floor(bottom - docTop(area));
       if (canvas < 100) return setCanvasHeight("19.5rem"); // implausible layout: keep the original size
       setPaperHeight(`${Math.floor(bottom - docTop(paper))}px`);
@@ -193,6 +250,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       if (!visibleRef.current) return;
       fit();
       focusRef.current?.focus();
+      view.setTimeout(fit, 300); // the footer (with our hints) appears once the Notebook has focus
     });
     visibility.observe(area);
     view.addEventListener("resize", fit);
@@ -447,6 +505,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     else if (button === config.RawButtonDown) changePage(selectedPage + 1);
     else if (button === config.RawButtonLeft) undoRedo(false);
     else if (button === config.RawButtonRight) undoRedo(true);
+    else if (button === config.RawButtonY) showHelp();
   };
   useEffect(() => {
     const reg = (globalThis as any).SteamClient.Input.RegisterForControllerInputMessages(
@@ -466,6 +525,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     GamepadButton.DIR_RIGHT,
     GamepadButton.BUMPER_LEFT,
     GamepadButton.TRIGGER_LEFT,
+    GamepadButton.OPTIONS,
   ];
 
   const handleButtonDown = (evt: GamepadEvent) => {
@@ -480,6 +540,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     if (!ownButtons.includes(button)) return;
     if (performance.now() - pressStartRef.current > config.TapMaxDuration) return;
     if (button === GamepadButton.BUMPER_LEFT) return toggleEraser();
+    if (button === GamepadButton.OPTIONS) return void showHelp();
     if (isPageButton(button))
       return void changePage(selectedPage + (button === GamepadButton.DIR_DOWN ? 1 : -1));
     if (isDpad(button)) return undoRedo(button === GamepadButton.DIR_RIGHT);
@@ -497,17 +558,15 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   };
 
   // Footer hints, shown by Steam with its own glyphs while the Notebook (its title line) has focus.
-  // Short labels so all of them fit. Steam fills each slot we leave undefined from a parent element,
-  // so OK is set to null: A does nothing here, and the inherited "Select" only took space.
+  // Only three, so they fit in one row even in a game's narrow Quick Access window; the D-pad's
+  // undo/redo and pages are in the Help dialog. Steam fills each slot we leave undefined from a parent
+  // element, so OK is set to null: A does nothing here, and the inherited "Select" only took space.
   const actions: { [key in GamepadButton]?: ReactNode } = {
     [GamepadButton.OK]: null,
-    [GamepadButton.DIR_LEFT]: "Undo",
-    [GamepadButton.DIR_RIGHT]: "Redo",
     [GamepadButton.BUMPER_LEFT]: <ToolHint eraser={eraserMode} />,
-    [GamepadButton.TRIGGER_LEFT]: clearArmed ? "Tap again" : "Hold: clear",
+    [GamepadButton.TRIGGER_LEFT]: clearArmed ? "Tap again" : "Clear",
+    [GamepadButton.OPTIONS]: HELP_LABEL,
   };
-  if (selectedPage > 0) actions[GamepadButton.DIR_UP] = "Prev";
-  if (selectedPage < config.MaxPages - 1) actions[GamepadButton.DIR_DOWN] = "Next";
 
   // saves each stroke right away, together with the page it was drawn on
   const handleCanvasStroke = (_path: CanvasPath, _isEraser: boolean) => saveCurrentPage(selectedPage);

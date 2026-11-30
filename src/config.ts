@@ -24,6 +24,7 @@ export const RawButtonUp: number = 20;
 export const RawButtonDown: number = 21;
 export const RawButtonLeft: number = 22;
 export const RawButtonRight: number = 23;
+export const RawButtonY: number = 3;
 
 // width of the canvas pen stroke
 export const CanvasStrokeWidth: number = 4;
