@@ -23,7 +23,8 @@
  *   exactly at the bottom of the panel.
  *   The presses themselves come from SteamClient's raw controller events, so the first press after
  *   drawing by touch counts too (Steam's focus events would spend it on leaving touch mode).
- * - The title line shows "<game> · Page N of 8 · <last edit | empty>" instead of the dropdown.
+ * - The title line shows "Page N of 8 · <last edit | empty> · <game>" instead of the dropdown; only
+ *   the game name scrolls when it is too long, so the page number always stays in view.
  * - Touch-and-hold no longer opens the browser's right-click menu (Back, Forward, Print…).
  * - Strokes are saved right after each stroke, with the page they were drawn on, so flipping pages
  *   quickly can't save one page's drawing onto another.
@@ -598,10 +599,18 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
           onGamepadDirection={handleGamepadDirection}
           onGamepadBlur={stopHold}
         >
-          <Marquee>
-            {`${runningApp?.display_name || "Steam"} · Page ${selectedPage + 1} of ${config.MaxPages} · `}
-            <PageAge timestamp={pageTimes[selectedPage]} />
-          </Marquee>
+          {/* The page stays put; only the game name scrolls (Marquee) when it is too long — a
+              Marquee around the whole line scrolled the page number away with it. */}
+          <div style={{ display: "flex", alignItems: "baseline", whiteSpace: "nowrap" }}>
+            <span style={{ flexShrink: 0 }}>
+              {`Page ${selectedPage + 1} of ${config.MaxPages} · `}
+              <PageAge timestamp={pageTimes[selectedPage]} />
+              {" · "}
+            </span>
+            <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
+              <Marquee>{runningApp?.display_name || "Steam"}</Marquee>
+            </div>
+          </div>
         </Focusable>
         <div ref={canvasAreaRef} style={{ marginTop: "0.5rem", position: "relative" }}>
           <ReactSketchCanvas
