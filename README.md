@@ -10,7 +10,7 @@ The plugin stores a notebook per application with 8 pages by default, it will op
 
 From the dropdown menu, the pages are sorted by most recent and the relative modification time is displayed.
 
-Clearing a page: hold L2 for 1 second (a ring fills in the middle of the page; letting go cancels). The footer shows only L1 (the tool in use, "Pencil" or "Eraser") and Help; Y lists all controls.
+Clearing a page: hold L2 for 1 second (a ring fills in the middle of the page; letting go cancels). The footer shows only X (the tool in use, "Pencil" or "Eraser"; X switches) and Help; L1 / R1 undo / redo; Y lists all controls.
 
 ![](assets/20220828124127_1_crop.jpg)
 

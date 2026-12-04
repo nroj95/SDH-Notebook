@@ -8,14 +8,15 @@
  *   button are replaced by controller buttons, so the whole paper below the title line is drawable.
  *   The title line is a Steam Focusable whose actionDescriptionMap makes Steam's own footer show
  *   hints with real glyphs (the title, not the tall canvas, holds focus so Steam never scrolls the
- *   panel). Only two: L1 ("Pencil" / "Eraser", text and glyph in the tool's colour) and "Help" — in
+ *   panel). Only two: X ("Pencil" / "Eraser", text and glyph in the tool's colour) and "Help" — in
  *   a game the footer lives in Quick Access's own window, only ~330 px wide on the Legion Go S, and
  *   every hint costs ~49 px before its text, so all six wrapped to two rows over the paper and
  *   pushed "Back" off. L2's "Clear" hint was dropped (user's choice, 0.1.16) so L1 can carry its
- *   tool name. Y (or tapping "Help") shows all controls in a dialog:
+ *   tool name (moved from L1 to X in 0.1.17). Y (or tapping "Help") shows all controls in a dialog:
  *     D-pad up / down   previous / next page (focus stays on the Notebook)
- *     D-pad left/right  undo / redo a stroke (saved like a stroke; a page switch clears the history)
- *     L1                pencil <-> eraser (the L1 hint names the tool in use, green / red)
+ *     L1 / R1           undo / redo a stroke (saved like a stroke; a page switch clears the history)
+ *     D-pad left/right  undo / redo too
+ *     X                 pencil <-> eraser (the X hint names the tool in use, green / red)
  *     L2 (hold 1 s)     clear page; a ring fills in the middle of the canvas, letting go cancels
  *     Y                 help: all controls in a dialog
  * - The title line takes controller focus when the Notebook opens. Paper and canvas both end
@@ -105,7 +106,7 @@ const tintMatrix = (hex: string) => {
 };
 const TINT_ID = "sdh-notebook-tool-tint";
 
-// L1 footer hint: the tool in use, "Pencil" in green or "Eraser" in red, glyph tinted to match.
+// X footer hint: the tool in use, "Pencil" in green or "Eraser" in red, glyph tinted to match.
 // Steam draws the glyph itself, as an <img> beside this label, so
 // the label tints that sibling glyph with the colour matrix above (defined inside the label, so it
 // lives in the footer's document) and removes the tint again when the hint goes away.
@@ -133,9 +134,9 @@ const footerBar = (doc: Document, paper: HTMLElement): HTMLElement | null => {
 };
 
 const CONTROLS: [string, string][] = [
-  ["D-pad ◀ ▶", "Undo / redo"],
+  ["L1 / R1", "Undo / redo (D-pad ◀ ▶ too)"],
   ["D-pad ▲ ▼", "Previous / next page"],
-  ["L1", "Pencil ↔ eraser (green / red)"],
+  ["X", "Pencil ↔ eraser (green / red)"],
   ["L2, hold 1 s", "Clear the page"],
   ["Touch", "Draw"],
 ];
@@ -476,7 +477,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     setPageTime(page, timestamp);
   };
 
-  // D-pad left/right: undo/redo a stroke with the canvas's own history (a page switch clears it),
+  // L1/R1 (or D-pad left/right): undo/redo a stroke with the canvas's own history (a page switch clears it),
   // then save the page like after a stroke; the canvas applies the change on its next render
   const undoRedo = (redo: boolean) => {
     if (disableState) return;
@@ -498,7 +499,9 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     if (focused && !focusRef.current?.contains(focused)) return;
     if (button === config.RawButtonL2) return pressed ? startHold() : stopHold();
     if (!pressed) return;
-    if (button === config.RawButtonL1) toggleEraser();
+    if (button === config.RawButtonX) toggleEraser();
+    else if (button === config.RawButtonL1) undoRedo(false);
+    else if (button === config.RawButtonR1) undoRedo(true);
     else if (button === config.RawButtonUp) changePage(selectedPage - 1);
     else if (button === config.RawButtonDown) changePage(selectedPage + 1);
     else if (button === config.RawButtonLeft) undoRedo(false);
@@ -521,7 +524,9 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     GamepadButton.DIR_DOWN,
     GamepadButton.DIR_LEFT,
     GamepadButton.DIR_RIGHT,
+    GamepadButton.SECONDARY,
     GamepadButton.BUMPER_LEFT,
+    GamepadButton.BUMPER_RIGHT,
     GamepadButton.TRIGGER_LEFT,
     GamepadButton.OPTIONS,
   ];
@@ -537,7 +542,9 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     const { button } = evt.detail;
     if (!ownButtons.includes(button)) return;
     if (performance.now() - pressStartRef.current > config.TapMaxDuration) return;
-    if (button === GamepadButton.BUMPER_LEFT) return toggleEraser();
+    if (button === GamepadButton.SECONDARY) return toggleEraser();
+    if (button === GamepadButton.BUMPER_LEFT || button === GamepadButton.BUMPER_RIGHT)
+      return undoRedo(button === GamepadButton.BUMPER_RIGHT);
     if (button === GamepadButton.OPTIONS) return void showHelp();
     if (isPageButton(button))
       return void changePage(selectedPage + (button === GamepadButton.DIR_DOWN ? 1 : -1));
@@ -552,12 +559,14 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   };
 
   // Footer hints, shown by Steam with its own glyphs while the Notebook (its title line) has focus.
-  // Only L1 and Help, so they fit in one row even in a game's narrow Quick Access window; the D-pad's
-  // undo/redo, pages and L2 (hold to clear) are in the Help dialog. Steam fills each slot we leave undefined from a parent
+  // Only X and Help, so they fit in one row even in a game's narrow Quick Access window; undo/redo
+  // (L1/R1, D-pad ◀ ▶), pages and L2 (hold to clear) are in the Help dialog. Steam fills each slot we leave undefined from a parent
   // element, so OK is set to null: A does nothing here, and the inherited "Select" only took space.
   const actions: { [key in GamepadButton]?: ReactNode } = {
     [GamepadButton.OK]: null,
-    [GamepadButton.BUMPER_LEFT]: <ToolHint eraser={eraserMode} />,
+    [GamepadButton.SECONDARY]: <ToolHint eraser={eraserMode} />,
+    [GamepadButton.BUMPER_LEFT]: null, // undo, listed in Help
+    [GamepadButton.BUMPER_RIGHT]: null, // redo, listed in Help
     [GamepadButton.TRIGGER_LEFT]: null, // no hint (hold L2 to clear, listed in Help)
     [GamepadButton.OPTIONS]: HELP_LABEL,
   };
