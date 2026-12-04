@@ -15,7 +15,8 @@
  *   tool name (moved from L1 to X in 0.1.17). Y (or tapping "Help") shows all controls in a dialog:
  *     D-pad up / down   previous / next page (focus stays on the Notebook)
  *     L1 / R1           undo / redo a stroke (saved like a stroke; a page switch clears the history)
- *     D-pad left/right  nothing (swallowed, so focus stays on the Notebook; no undo since 0.1.18)
+ *     D-pad left/right  Steam's normal navigation (no undo/redo since 0.1.18: too easy to hit by
+ *                       accident while navigating)
  *     X                 pencil <-> eraser (the X hint names the tool in use, green / red)
  *     L2 (hold 1 s)     clear page; a ring fills in the middle of the canvas, letting go cancels
  *     Y                 help: all controls in a dialog
@@ -461,8 +462,6 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
 
   const isPageButton = (button: number) =>
     button === GamepadButton.DIR_UP || button === GamepadButton.DIR_DOWN;
-  const isDpad = (button: number) =>
-    isPageButton(button) || button === GamepadButton.DIR_LEFT || button === GamepadButton.DIR_RIGHT;
 
   // the page on screen right now, for saves that finish after a page switch could have happened
   const pageRef = useRef<number>(0);
@@ -520,8 +519,6 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   const ownButtons: number[] = [
     GamepadButton.DIR_UP,
     GamepadButton.DIR_DOWN,
-    GamepadButton.DIR_LEFT,
-    GamepadButton.DIR_RIGHT,
     GamepadButton.SECONDARY,
     GamepadButton.BUMPER_LEFT,
     GamepadButton.BUMPER_RIGHT,
@@ -546,12 +543,12 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     if (button === GamepadButton.OPTIONS) return void showHelp();
     if (isPageButton(button))
       return void changePage(selectedPage + (button === GamepadButton.DIR_DOWN ? 1 : -1));
-    if (isDpad(button)) return; // D-pad left/right do nothing
   };
 
-  // the D-pad flips pages (up/down) and does nothing left/right; none of it may move focus away from the Notebook
+  // D-pad up/down flip pages, so they must not also move focus away from the Notebook. Left/right
+  // are left to Steam: they navigate as everywhere else (e.g. left to the Quick Access tab icons).
   const handleGamepadDirection = (evt: GamepadEvent) => {
-    if (!isDpad(evt.detail.button)) return;
+    if (!isPageButton(evt.detail.button)) return;
     evt.preventDefault();
     evt.stopPropagation();
   };
