@@ -10,11 +10,8 @@ export const FocusChangeEventWait: number = 500;
 // how long L2 must be held to clear the page (ms)
 export const ClearHoldTime: number = 1000;
 
-// an L2 press shorter than this is a tap on the footer hint (touch), which arms clearing (ms)
+// a press shorter than this is a tap on a footer hint (touch), not a real button press (ms)
 export const TapMaxDuration: number = 50;
-
-// how long a first tap keeps clearing armed for the confirming second tap (ms)
-export const TapToConfirmTimeout: number = 3000;
 
 // button numbers from SteamClient.Input.RegisterForControllerInputMessages (measured on the
 // Legion Go S; these raw events also arrive in touch mode, unlike Steam's focus events)

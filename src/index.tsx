@@ -8,16 +8,15 @@
  *   button are replaced by controller buttons, so the whole paper below the title line is drawable.
  *   The title line is a Steam Focusable whose actionDescriptionMap makes Steam's own footer show
  *   hints with real glyphs (the title, not the tall canvas, holds focus so Steam never scrolls the
- *   panel). Only three: L1 (no text, the glyph tinted by the tool), "Clear" and "Help" — in a game
- *   the footer lives in Quick Access's own window, only ~330 px wide on the Legion Go S, and every
- *   hint costs ~49 px before its text, so all six wrapped to two rows over the paper and pushed
- *   "Back" off. Y (or tapping "Help") shows all controls in a dialog:
+ *   panel). Only two: L1 ("Pencil" / "Eraser", text and glyph in the tool's colour) and "Help" — in
+ *   a game the footer lives in Quick Access's own window, only ~330 px wide on the Legion Go S, and
+ *   every hint costs ~49 px before its text, so all six wrapped to two rows over the paper and
+ *   pushed "Back" off. L2's "Clear" hint was dropped (user's choice, 0.1.16) so L1 can carry its
+ *   tool name. Y (or tapping "Help") shows all controls in a dialog:
  *     D-pad up / down   previous / next page (focus stays on the Notebook)
  *     D-pad left/right  undo / redo a stroke (saved like a stroke; a page switch clears the history)
- *     L1                pencil <-> eraser (the L1 glyph shows the tool in use: green / red)
+ *     L1                pencil <-> eraser (the L1 hint names the tool in use, green / red)
  *     L2 (hold 1 s)     clear page; a ring fills in the middle of the canvas, letting go cancels
- *     tap L2 hint twice touch: the first tap shows a full ring and "Tap again" for 3 s,
- *                       the second clears (a hint tap is a down+up in the same instant)
  *     Y                 help: all controls in a dialog
  * - The title line takes controller focus when the Notebook opens. Paper and canvas both end
  *   exactly at the bottom of the panel.
@@ -106,8 +105,8 @@ const tintMatrix = (hex: string) => {
 };
 const TINT_ID = "sdh-notebook-tool-tint";
 
-// L1 footer hint: the tool in use, as the colour of the L1 glyph (green pencil, red eraser) — no
-// text, to keep the footer narrow. Steam draws the glyph itself, as an <img> beside this label, so
+// L1 footer hint: the tool in use, "Pencil" in green or "Eraser" in red, glyph tinted to match.
+// Steam draws the glyph itself, as an <img> beside this label, so
 // the label tints that sibling glyph with the colour matrix above (defined inside the label, so it
 // lives in the footer's document) and removes the tint again when the hint goes away.
 // the Y hint's text; also how the Notebook finds Steam's footer in its window (see footerBar)
@@ -179,6 +178,7 @@ const ToolHint: VFC<{ eraser: boolean }> = ({ eraser }) => {
   }, []);
   return (
     <span ref={ref} style={{ color }}>
+      {eraser ? "Eraser" : "Pencil"}
       <svg width="0" height="0" style={{ position: "absolute" }}>
         <filter id={TINT_ID} colorInterpolationFilters="sRGB">
           <feColorMatrix type="matrix" values={tintMatrix(color)} />
@@ -209,9 +209,6 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   const holdRef = useRef<{ id: number; view: Window } | null>(null);
   // when the current focus-event press started; a footer-hint tap sends down and up in the same instant
   const pressStartRef = useRef<number>(0);
-  // touch: first tap on the hint arms clearing for config.TapToConfirmTimeout, a second tap clears
-  const [clearArmed, setClearArmed] = useState<boolean>(false);
-  const armTimerRef = useRef<number>(0);
   const focusRef = useRef<HTMLDivElement>(null);
   // whether the Notebook panel is on screen (IntersectionObserver below)
   const visibleRef = useRef<boolean>(false);
@@ -406,13 +403,11 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     return () => {
       unregister();
       stopHold();
-      clearTimeout(armTimerRef.current);
     };
   }, []);
 
   const changePage = async (page: number) => {
     if (disableState || page < 0 || page >= config.MaxPages || page === selectedPage) return;
-    disarmClear(); // an armed clear belongs to the page it was armed on
     setDisableState(true);
     try {
       const appid = Number(Router.MainRunningApp?.appid || 0);
@@ -431,13 +426,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     sketchCanvasRef.current?.eraseMode(!eraserMode);
   };
 
-  const disarmClear = () => {
-    clearTimeout(armTimerRef.current);
-    setClearArmed(false);
-  };
-
   const clearPage = async () => {
-    disarmClear();
     const appid = Number(Router.MainRunningApp?.appid || 0);
     const page = selectedPage;
     sketchCanvasRef.current?.resetCanvas();
@@ -526,7 +515,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   // Steam's focus events for the same buttons only stop Steam acting on them (up/down would move
   // focus away), since the raw events above already did the work. Exception: tapping a footer hint
   // sends no raw event, just a Focusable down+up in the same instant (no finger is that fast);
-  // such taps do the hint's action, and for L2 arm, then confirm, clearing.
+  // such taps do the hint's action. L2 has no hint, so only holding it clears.
   const ownButtons: number[] = [
     GamepadButton.DIR_UP,
     GamepadButton.DIR_DOWN,
@@ -553,10 +542,6 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     if (isPageButton(button))
       return void changePage(selectedPage + (button === GamepadButton.DIR_DOWN ? 1 : -1));
     if (isDpad(button)) return undoRedo(button === GamepadButton.DIR_RIGHT);
-    if (clearArmed) return void clearPage();
-    setClearArmed(true);
-    clearTimeout(armTimerRef.current);
-    armTimerRef.current = window.setTimeout(() => setClearArmed(false), config.TapToConfirmTimeout);
   };
 
   // the D-pad flips pages and undoes/redoes, so it must not also move focus away from the Notebook
@@ -567,13 +552,13 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   };
 
   // Footer hints, shown by Steam with its own glyphs while the Notebook (its title line) has focus.
-  // Only three, so they fit in one row even in a game's narrow Quick Access window; the D-pad's
-  // undo/redo and pages are in the Help dialog. Steam fills each slot we leave undefined from a parent
+  // Only L1 and Help, so they fit in one row even in a game's narrow Quick Access window; the D-pad's
+  // undo/redo, pages and L2 (hold to clear) are in the Help dialog. Steam fills each slot we leave undefined from a parent
   // element, so OK is set to null: A does nothing here, and the inherited "Select" only took space.
   const actions: { [key in GamepadButton]?: ReactNode } = {
     [GamepadButton.OK]: null,
     [GamepadButton.BUMPER_LEFT]: <ToolHint eraser={eraserMode} />,
-    [GamepadButton.TRIGGER_LEFT]: clearArmed ? "Tap again" : "Clear",
+    [GamepadButton.TRIGGER_LEFT]: null, // no hint (hold L2 to clear, listed in Help)
     [GamepadButton.OPTIONS]: HELP_LABEL,
   };
 
@@ -632,7 +617,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
             style={{ zIndex: 0 }}
             onStroke={handleCanvasStroke}
           />
-          {(clearProgress > 0 || clearArmed) && (
+          {clearProgress > 0 && (
             <div
               style={{
                 position: "absolute",
@@ -656,7 +641,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
                   strokeWidth="6"
                   strokeLinecap="round"
                   strokeDasharray={RING}
-                  strokeDashoffset={clearArmed ? 0 : RING * (1 - clearProgress)}
+                  strokeDashoffset={RING * (1 - clearProgress)}
                   transform="rotate(-90 48 48)"
                 />
               </svg>

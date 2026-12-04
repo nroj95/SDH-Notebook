@@ -10,7 +10,7 @@ The plugin stores a notebook per application with 8 pages by default, it will op
 
 From the dropdown menu, the pages are sorted by most recent and the relative modification time is displayed.
 
-Clearing/Removing a notebook page requires a second tap to confirm the deletion during a time window of 4 seconds by default to hopefully save yourself from misclicks.
+Clearing a page: hold L2 for 1 second (a ring fills in the middle of the page; letting go cancels). The footer shows only L1 (the tool in use, "Pencil" or "Eraser") and Help; Y lists all controls.
 
 ![](assets/20220828124127_1_crop.jpg)
 
