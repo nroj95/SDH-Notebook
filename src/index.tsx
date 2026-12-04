@@ -15,7 +15,7 @@
  *   tool name (moved from L1 to X in 0.1.17). Y (or tapping "Help") shows all controls in a dialog:
  *     D-pad up / down   previous / next page (focus stays on the Notebook)
  *     L1 / R1           undo / redo a stroke (saved like a stroke; a page switch clears the history)
- *     D-pad left/right  undo / redo too
+ *     D-pad left/right  nothing (swallowed, so focus stays on the Notebook; no undo since 0.1.18)
  *     X                 pencil <-> eraser (the X hint names the tool in use, green / red)
  *     L2 (hold 1 s)     clear page; a ring fills in the middle of the canvas, letting go cancels
  *     Y                 help: all controls in a dialog
@@ -134,7 +134,7 @@ const footerBar = (doc: Document, paper: HTMLElement): HTMLElement | null => {
 };
 
 const CONTROLS: [string, string][] = [
-  ["L1 / R1", "Undo / redo (D-pad ◀ ▶ too)"],
+  ["L1 / R1", "Undo / redo"],
   ["D-pad ▲ ▼", "Previous / next page"],
   ["X", "Pencil ↔ eraser (green / red)"],
   ["L2, hold 1 s", "Clear the page"],
@@ -477,7 +477,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     setPageTime(page, timestamp);
   };
 
-  // L1/R1 (or D-pad left/right): undo/redo a stroke with the canvas's own history (a page switch clears it),
+  // L1/R1: undo/redo a stroke with the canvas's own history (a page switch clears it),
   // then save the page like after a stroke; the canvas applies the change on its next render
   const undoRedo = (redo: boolean) => {
     if (disableState) return;
@@ -504,8 +504,6 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     else if (button === config.RawButtonR1) undoRedo(true);
     else if (button === config.RawButtonUp) changePage(selectedPage - 1);
     else if (button === config.RawButtonDown) changePage(selectedPage + 1);
-    else if (button === config.RawButtonLeft) undoRedo(false);
-    else if (button === config.RawButtonRight) undoRedo(true);
     else if (button === config.RawButtonY) showHelp();
   };
   useEffect(() => {
@@ -548,10 +546,10 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     if (button === GamepadButton.OPTIONS) return void showHelp();
     if (isPageButton(button))
       return void changePage(selectedPage + (button === GamepadButton.DIR_DOWN ? 1 : -1));
-    if (isDpad(button)) return undoRedo(button === GamepadButton.DIR_RIGHT);
+    if (isDpad(button)) return; // D-pad left/right do nothing
   };
 
-  // the D-pad flips pages and undoes/redoes, so it must not also move focus away from the Notebook
+  // the D-pad flips pages (up/down) and does nothing left/right; none of it may move focus away from the Notebook
   const handleGamepadDirection = (evt: GamepadEvent) => {
     if (!isDpad(evt.detail.button)) return;
     evt.preventDefault();
@@ -560,7 +558,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
 
   // Footer hints, shown by Steam with its own glyphs while the Notebook (its title line) has focus.
   // Only X and Help, so they fit in one row even in a game's narrow Quick Access window; undo/redo
-  // (L1/R1, D-pad ◀ ▶), pages and L2 (hold to clear) are in the Help dialog. Steam fills each slot we leave undefined from a parent
+  // (L1/R1), pages and L2 (hold to clear) are in the Help dialog. Steam fills each slot we leave undefined from a parent
   // element, so OK is set to null: A does nothing here, and the inherited "Select" only took space.
   const actions: { [key in GamepadButton]?: ReactNode } = {
     [GamepadButton.OK]: null,
